@@ -16,16 +16,30 @@ struct StarryApp: App {
 /// `MIDIASCIICompiler`, and plays the resulting SMF via `AVMIDIPlayer`.
 final class StarMusicPlayer: ObservableObject {
     private var player: AVMIDIPlayer?
-    /// Incremented on every start/stop. The completion handler captures the
-    /// value at the time play() was called and ignores itself if it no longer
-    /// matches — this prevents a restart after stop().
     private var generation = 0
 
     @Published private(set) var isPlaying = false
     @Published private(set) var lastError: String?
 
+    /// Known locations of the default DLS soundbank on macOS. If one of
+    /// these exists we pass it to AVMIDIPlayer explicitly; passing `nil`
+    /// has been observed to produce a silent player on some macOS builds.
+    private static let soundBankCandidates: [String] = [
+        "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls",
+        "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments_no_noise_scale.dls"
+    ]
+
+    private static func findSoundBank() -> URL? {
+        for path in soundBankCandidates {
+            if FileManager.default.fileExists(atPath: path) {
+                return URL(fileURLWithPath: path)
+            }
+        }
+        return nil
+    }
+
     func start() {
-        guard player == nil else { return }  // ignore double onAppear
+        guard player == nil else { return }  // ignore duplicate onAppear
 
         do {
             guard let url = Bundle.main.url(forResource: "twinkle_twinkle_little_star",
@@ -38,9 +52,23 @@ final class StarMusicPlayer: ObservableObject {
 
             let text = try String(contentsOf: url, encoding: .utf8)
             let smfData = try MIDIASCIICompiler.compile(text)
+            print("Starry: compiled SMF (\(smfData.count) bytes)")
 
-            let p = try AVMIDIPlayer(data: smfData, soundBankURL: nil)
+            let soundBank = Self.findSoundBank()
+            print("Starry: sound bank = \(soundBank?.path ?? "nil (default)")")
+
+            let p = try AVMIDIPlayer(data: smfData, soundBankURL: soundBank)
             p.prepareToPlay()
+
+            print("Starry: AVMIDIPlayer duration = \(p.duration) s, rate = \(p.rate)")
+
+            guard p.duration > 0 else {
+                throw NSError(domain: "Starry", code: 2, userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "AVMIDIPlayer reports zero duration — SMF may be malformed"
+                ])
+            }
+
             self.player = p
             isPlaying = true
 
@@ -53,11 +81,12 @@ final class StarMusicPlayer: ObservableObject {
         }
     }
 
-    /// Plays the track; when it finishes, seeks back to 0 and plays again
-    /// until `stop()` is called.
     private func playLooping(generation gen: Int) {
         guard gen == generation, let p = player else { return }
 
+        // Some macOS builds ignore play() called straight from the previous
+        // completion handler; stop first, then rewind.
+        if p.isPlaying { p.stop() }
         p.currentPosition = 0
         p.play { [weak self] in
             DispatchQueue.main.async {
@@ -68,8 +97,6 @@ final class StarMusicPlayer: ObservableObject {
     }
 
     func stop() {
-        // Bump generation *first* so the completion handler that `stop()` is
-        // about to trigger sees a mismatch and does not restart playback.
         generation += 1
         player?.stop()
         player = nil
@@ -149,6 +176,17 @@ struct ContentView: View {
         }
         .onAppear { music.start() }
         .onDisappear { music.stop() }
+        .overlay(alignment: .bottom) {
+            if let err = music.lastError {
+                Text(err)
+                    .font(.caption)
+                    .padding(8)
+                    .background(Color.red.opacity(0.85))
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .padding()
+            }
+        }
     }
 }
 
