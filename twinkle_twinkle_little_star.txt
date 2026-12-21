@@ -1,0 +1,67 @@
+mthd
+version 1
+unit 192
+end mthd
+
+mtrk(1)
+trackname "Twinkle Twinkle Little Star"
+key "Cmaj"
+tact 4/2 24 8
+tempo 500000
+beats 120
+program GrandPno
+
+// Phrase 1: "Twinkle, twinkle, little star" (bars 1-2)
+C4 192 100;
+C4 192 100;
+G4 192 100;
+G4 192 100;
+A4 192 100;
+A4 192 100;
+G4 384 100;
+
+// Phrase 2: "How I wonder what you are" (bars 3-4)
+F4 192 100;
+F4 192 100;
+E4 192 100;
+E4 192 100;
+D4 192 100;
+D4 192 100;
+C4 384 100;
+
+// Phrase 3: "Up above the world so high" (bars 5-6)
+G4 192 100;
+G4 192 100;
+F4 192 100;
+F4 192 100;
+E4 192 100;
+E4 192 100;
+D4 384 100;
+
+// Phrase 4: "Like a diamond in the sky" (bars 7-8)
+G4 192 100;
+G4 192 100;
+F4 192 100;
+F4 192 100;
+E4 192 100;
+E4 192 100;
+D4 384 100;
+
+// Phrase 5: "Twinkle, twinkle, little star" (bars 9-10)
+C4 192 100;
+C4 192 100;
+G4 192 100;
+G4 192 100;
+A4 192 100;
+A4 192 100;
+G4 384 100;
+
+// Phrase 6: "How I wonder what you are" (bars 11-12)
+F4 192 100;
+F4 192 100;
+E4 192 100;
+E4 192 100;
+D4 192 100;
+D4 192 100;
+C4 384 100;
+end mtrk
