@@ -15,15 +15,14 @@ struct StarryApp: App {
 /// Loads `twinkle_twinkle_little_star.txt` from the app bundle, compiles it with
 /// `MIDIASCIICompiler`, and plays the resulting SMF via `AVMIDIPlayer`.
 final class StarMusicPlayer: ObservableObject {
-    private var player: AVMIDIPlayer?
-    private var generation = 0
+    private var engine: AVAudioEngine?
+    private var sequencer: AVAudioSequencer?
+    private var tempFileURL: URL?
+    private var loopTimer: Timer?
 
     @Published private(set) var isPlaying = false
     @Published private(set) var lastError: String?
 
-    /// Known locations of the default DLS soundbank on macOS. If one of
-    /// these exists we pass it to AVMIDIPlayer explicitly; passing `nil`
-    /// has been observed to produce a silent player on some macOS builds.
     private static let soundBankCandidates: [String] = [
         "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls",
         "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments_no_noise_scale.dls"
@@ -39,41 +38,74 @@ final class StarMusicPlayer: ObservableObject {
     }
 
     func start() {
-        guard player == nil else { return }  // ignore duplicate onAppear
+        guard engine == nil else { return }  // ignore duplicate onAppear
 
         do {
+            // 1. Load + compile MIDI ASCII
             guard let url = Bundle.main.url(forResource: "twinkle_twinkle_little_star",
                                             withExtension: "txt") else {
                 throw NSError(domain: "Starry", code: 1, userInfo: [
                     NSLocalizedDescriptionKey:
-                        "twinkle_twinkle_little_star.txt is missing from the app bundle"
+                        "twinkle_twinkle_little_star.txt missing from app bundle"
                 ])
             }
-
             let text = try String(contentsOf: url, encoding: .utf8)
             let smfData = try MIDIASCIICompiler.compile(text)
             print("Starry: compiled SMF (\(smfData.count) bytes)")
 
-            let soundBank = Self.findSoundBank()
-            print("Starry: sound bank = \(soundBank?.path ?? "nil (default)")")
+            // 2. AVAudioSequencer loads from a URL, so write the SMF to temp
+            let tmpURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("starry-\(UUID().uuidString).mid")
+            try smfData.write(to: tmpURL)
+            tempFileURL = tmpURL
 
-            let p = try AVMIDIPlayer(data: smfData, soundBankURL: soundBank)
-            p.prepareToPlay()
-
-            print("Starry: AVMIDIPlayer duration = \(p.duration) s, rate = \(p.rate)")
-
-            guard p.duration > 0 else {
+            // 3. Explicit soundbank — gs_instruments.dls is the system GM bank
+            guard let soundBank = Self.findSoundBank() else {
                 throw NSError(domain: "Starry", code: 2, userInfo: [
                     NSLocalizedDescriptionKey:
-                        "AVMIDIPlayer reports zero duration — SMF may be malformed"
+                        "No DLS soundbank found at expected system paths"
                 ])
             }
+            print("Starry: soundbank = \(soundBank.path)")
 
-            self.player = p
+            // 4. Audio graph: sampler -> main mixer -> output
+            let engine = AVAudioEngine()
+            let sampler = AVAudioUnitSampler()
+            engine.attach(sampler)
+            engine.connect(sampler, to: engine.mainMixerNode, format: nil)
+
+            // GM bank: MSB 0x79, LSB 0, program 0 = Acoustic Grand Piano
+            try sampler.loadSoundBankInstrument(at: soundBank,
+                                                program: 0,
+                                                bankMSB: 0x79,
+                                                bankLSB: 0)
+            print("Starry: sampler loaded soundbank")
+
+            // 5. Sequencer attached to the engine; SMF tracks are used as-is
+            let sequencer = AVAudioSequencer(audioEngine: engine)
+            try sequencer.load(from: tmpURL, options: [])
+            sequencer.prepareToPlay()
+            let totalSeconds = sequencer.tracks.map { $0.lengthInSeconds }.max() ?? 0
+            print("Starry: sequencer loaded, total = \(totalSeconds) s")
+
+            // 6. Start engine, then sequencer
+            engine.prepare()
+            try engine.start()
+            try sequencer.start()
+            print("Starry: engine + sequencer started")
+
+            self.engine = engine
+            self.sequencer = sequencer
             isPlaying = true
 
-            generation += 1
-            playLooping(generation: generation)
+            // 7. Poll for sequence end and rewind to loop
+            loopTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                guard let self = self, let sequencer = self.sequencer else { return }
+                if !sequencer.isPlaying {
+                    sequencer.currentPositionInSeconds = 0
+                    try? sequencer.start()
+                }
+            }
         } catch {
             lastError = String(describing: error)
             isPlaying = false
@@ -81,26 +113,18 @@ final class StarMusicPlayer: ObservableObject {
         }
     }
 
-    private func playLooping(generation gen: Int) {
-        guard gen == generation, let p = player else { return }
-
-        // Some macOS builds ignore play() called straight from the previous
-        // completion handler; stop first, then rewind.
-        if p.isPlaying { p.stop() }
-        p.currentPosition = 0
-        p.play { [weak self] in
-            DispatchQueue.main.async {
-                guard let self, gen == self.generation, self.player != nil else { return }
-                self.playLooping(generation: gen)
-            }
-        }
-    }
-
     func stop() {
-        generation += 1
-        player?.stop()
-        player = nil
+        loopTimer?.invalidate()
+        loopTimer = nil
+        sequencer?.stop()
+        engine?.stop()
+        engine = nil
+        sequencer = nil
         isPlaying = false
+        if let url = tempFileURL {
+            try? FileManager.default.removeItem(at: url)
+            tempFileURL = nil
+        }
     }
 }
 
