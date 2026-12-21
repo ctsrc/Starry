@@ -8,6 +8,14 @@ struct StarryApp: App {
     }
 }
 
+// Each star's position is a fraction of the window (0...1), so the layout scales.
+struct StarSpec {
+    let colorIndex: Int
+    let x: CGFloat
+    let y: CGFloat
+    let scale: CGFloat
+}
+
 struct ContentView: View {
     private let palette: [Color] = [
         Color(red: 1.00, green: 0.84, blue: 0.29), // gold
@@ -17,6 +25,19 @@ struct ContentView: View {
         Color(red: 0.55, green: 1.00, blue: 0.77)  // mint
     ]
 
+    // A top row of five and a lower row of four, staggered between them
+    private let stars: [StarSpec] = [
+        StarSpec(colorIndex: 0, x: 0.10, y: 0.30, scale: 1.0),
+        StarSpec(colorIndex: 1, x: 0.30, y: 0.30, scale: 1.0),
+        StarSpec(colorIndex: 2, x: 0.50, y: 0.30, scale: 1.0),
+        StarSpec(colorIndex: 3, x: 0.70, y: 0.30, scale: 1.0),
+        StarSpec(colorIndex: 4, x: 0.90, y: 0.30, scale: 1.0),
+        StarSpec(colorIndex: 4, x: 0.20, y: 0.72, scale: 0.8),
+        StarSpec(colorIndex: 0, x: 0.40, y: 0.72, scale: 0.8),
+        StarSpec(colorIndex: 1, x: 0.60, y: 0.72, scale: 0.8),
+        StarSpec(colorIndex: 2, x: 0.80, y: 0.72, scale: 0.8)
+    ]
+
     // Random normalized positions for background sparkles
     @State private var sparkles: [CGPoint] = (0..<50).map { _ in
         CGPoint(x: CGFloat.random(in: 0...1), y: CGFloat.random(in: 0...1))
@@ -24,6 +45,9 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { geo in
+            // Size stars from the smaller dimension so they fit at any window shape
+            let unit = min(geo.size.width * 0.15, geo.size.height * 0.24)
+
             ZStack {
                 LinearGradient(
                     colors: [
@@ -40,15 +64,14 @@ struct ContentView: View {
                         .position(x: point.x * geo.size.width, y: point.y * geo.size.height)
                 }
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170))], spacing: 30) {
-                    ForEach(Array(palette.enumerated()), id: \.offset) { index, color in
-                        CartoonStar(color: color, size: 150, delay: Double(index) * 0.3)
-                    }
-                    ForEach(Array(palette.enumerated()), id: \.offset) { index, color in
-                        CartoonStar(color: color, size: 110, delay: Double(index) * 0.2 + 0.5)
-                    }
+                ForEach(Array(stars.enumerated()), id: \.offset) { index, spec in
+                    CartoonStar(
+                        color: palette[spec.colorIndex],
+                        size: unit * spec.scale,
+                        delay: Double(index) * 0.3
+                    )
+                    .position(x: spec.x * geo.size.width, y: spec.y * geo.size.height)
                 }
-                .padding(40)
             }
         }
     }
