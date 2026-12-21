@@ -59,27 +59,14 @@ final class StarMusicPlayer: ObservableObject {
             try smfData.write(to: tmpURL)
             tempFileURL = tmpURL
 
-            // 3. Explicit soundbank — gs_instruments.dls is the system GM bank
-            guard let soundBank = Self.findSoundBank() else {
-                throw NSError(domain: "Starry", code: 2, userInfo: [
-                    NSLocalizedDescriptionKey:
-                        "No DLS soundbank found at expected system paths"
-                ])
-            }
-            print("Starry: soundbank = \(soundBank.path)")
-
-            // 4. Build the engine and touch outputNode/mainMixerNode BEFORE
-            //    attaching anything, so the HAL output unit is created and
-            //    bound to the current default audio device. Without this,
-            //    engine.start() can throw -10852 from impl->Start on macOS 15.
+            // 3. Engine — touch outputNode/mainMixerNode first so the HAL
+            //    output unit is bound to the default device before start.
             let engine = AVAudioEngine()
             let outputNode = engine.outputNode
-            let mixer = engine.mainMixerNode
+            _ = engine.mainMixerNode
 
             let hwFormat = outputNode.outputFormat(forBus: 0)
-            let inFormat = outputNode.inputFormat(forBus: 0)
             print("Starry: outputNode.outputFormat = \(hwFormat)")
-            print("Starry: outputNode.inputFormat  = \(inFormat)")
 
             if hwFormat.sampleRate == 0 || hwFormat.channelCount == 0 {
                 NSSound.beep()
@@ -90,50 +77,30 @@ final class StarMusicPlayer: ObservableObject {
                 ])
             }
 
-            // 5. Attach sampler and connect. nil format lets the engine
-            //    insert a converter between the sampler (44.1 kHz stereo)
-            //    and the hardware if they differ.
-            let sampler = AVAudioUnitSampler()
-            engine.attach(sampler)
-            engine.connect(sampler, to: mixer, format: nil)
-
-            // GM bank: MSB 0x79, LSB 0, program 0 = Acoustic Grand Piano
-            try sampler.loadSoundBankInstrument(at: soundBank,
-                                                program: 0,
-                                                bankMSB: 0x79,
-                                                bankLSB: 0)
-            print("Starry: sampler loaded soundbank")
-
-            // 6. Sequencer and explicit per-track destination.
+            // 4. Sequencer uses its own internal AUSampler per track; we do
+            //    NOT attach or configure an explicit sampler.
             let sequencer = AVAudioSequencer(audioEngine: engine)
             try sequencer.load(from: tmpURL, options: [])
-            for track in sequencer.tracks {
-                track.destinationAudioUnit = sampler
-            }
             sequencer.prepareToPlay()
             let totalSeconds = sequencer.tracks.map { $0.lengthInSeconds }.max() ?? 0
             print("Starry: sequencer loaded, total = \(totalSeconds) s, tracks = \(sequencer.tracks.count)")
 
-            // 7. Start engine, then sequencer.
-            do {
-                try engine.start()
-            } catch {
-                print("Starry: engine.start failed: \(error). Trying NSSound.beep() as diagnostic.")
-                NSSound.beep()
-                throw NSError(domain: "Starry", code: 12, userInfo: [
-                    NSLocalizedDescriptionKey:
-                        "engine.start failed: \(error). " +
-                        "Tried NSSound.beep() — if you heard no beep, the default " +
-                        "audio output device is the problem; check System Settings " +
-                        "> Sound > Output. If you DID hear a beep, AVAudioEngine is " +
-                        "the problem and the next commit will switch to AudioToolbox."
-                ])
-            }
+            // 5. Do NOT call engine.start() — sequencer.start() starts the
+            //    engine internally.
+            engine.prepare()
             do {
                 try sequencer.start()
             } catch {
+                print("Starry: sequencer.start failed: \(error). Trying NSSound.beep() as diagnostic.")
+                NSSound.beep()
                 throw NSError(domain: "Starry", code: 13, userInfo: [
-                    NSLocalizedDescriptionKey: "sequencer.start failed: \(error)"
+                    NSLocalizedDescriptionKey:
+                        "sequencer.start failed: \(error). " +
+                        "Tried NSSound.beep() — if you heard no beep, the default " +
+                        "audio output device is the problem; check System Settings " +
+                        "> Sound > Output. If you DID hear a beep, AUSampler itself " +
+                        "is the problem and the next commit will try AudioToolbox " +
+                        "MusicSequence instead."
                 ])
             }
             print("Starry: engine + sequencer started")
