@@ -86,4 +86,6 @@ A window opens showing the animated stars. Press **Command-Q** to quit, or press
 
 ## License
 
-Add your preferred license here.
+CC0 1.0 Universal.
+
+<https://creativecommons.org/publicdomain/zero/1.0/>
