@@ -5,7 +5,7 @@ APP="Starry.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 
-swiftc main.swift CartoonStar.swift -o "$APP/Contents/MacOS/Starry"
+swiftc main.swift CartoonStar.swift MIDIASCIICompiler.swift -o "$APP/Contents/MacOS/Starry"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
