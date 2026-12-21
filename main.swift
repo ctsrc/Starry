@@ -68,11 +68,34 @@ final class StarMusicPlayer: ObservableObject {
             }
             print("Starry: soundbank = \(soundBank.path)")
 
-            // 4. Audio graph: sampler -> main mixer -> output
+            // 4. Build the engine and touch outputNode/mainMixerNode BEFORE
+            //    attaching anything, so the HAL output unit is created and
+            //    bound to the current default audio device. Without this,
+            //    engine.start() can throw -10852 from impl->Start on macOS 15.
             let engine = AVAudioEngine()
+            let outputNode = engine.outputNode
+            let mixer = engine.mainMixerNode
+
+            let hwFormat = outputNode.outputFormat(forBus: 0)
+            let inFormat = outputNode.inputFormat(forBus: 0)
+            print("Starry: outputNode.outputFormat = \(hwFormat)")
+            print("Starry: outputNode.inputFormat  = \(inFormat)")
+
+            if hwFormat.sampleRate == 0 || hwFormat.channelCount == 0 {
+                NSSound.beep()
+                throw NSError(domain: "Starry", code: 20, userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "No usable audio output device (format = \(hwFormat)). " +
+                        "Tried NSSound.beep() — if silent, check System Settings > Sound > Output."
+                ])
+            }
+
+            // 5. Attach sampler and connect. nil format lets the engine
+            //    insert a converter between the sampler (44.1 kHz stereo)
+            //    and the hardware if they differ.
             let sampler = AVAudioUnitSampler()
             engine.attach(sampler)
-            engine.connect(sampler, to: engine.mainMixerNode, format: nil)
+            engine.connect(sampler, to: mixer, format: nil)
 
             // GM bank: MSB 0x79, LSB 0, program 0 = Acoustic Grand Piano
             try sampler.loadSoundBankInstrument(at: soundBank,
@@ -81,29 +104,49 @@ final class StarMusicPlayer: ObservableObject {
                                                 bankLSB: 0)
             print("Starry: sampler loaded soundbank")
 
-            // 5. Sequencer attached to the engine; SMF tracks are used as-is
+            // 6. Sequencer and explicit per-track destination.
             let sequencer = AVAudioSequencer(audioEngine: engine)
             try sequencer.load(from: tmpURL, options: [])
+            for track in sequencer.tracks {
+                track.destinationAudioUnit = sampler
+            }
             sequencer.prepareToPlay()
             let totalSeconds = sequencer.tracks.map { $0.lengthInSeconds }.max() ?? 0
-            print("Starry: sequencer loaded, total = \(totalSeconds) s")
+            print("Starry: sequencer loaded, total = \(totalSeconds) s, tracks = \(sequencer.tracks.count)")
 
-            // 6. Start engine, then sequencer
-            engine.prepare()
-            try engine.start()
-            try sequencer.start()
+            // 7. Start engine, then sequencer.
+            do {
+                try engine.start()
+            } catch {
+                print("Starry: engine.start failed: \(error). Trying NSSound.beep() as diagnostic.")
+                NSSound.beep()
+                throw NSError(domain: "Starry", code: 12, userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "engine.start failed: \(error). " +
+                        "Tried NSSound.beep() — if you heard no beep, the default " +
+                        "audio output device is the problem; check System Settings " +
+                        "> Sound > Output. If you DID hear a beep, AVAudioEngine is " +
+                        "the problem and the next commit will switch to AudioToolbox."
+                ])
+            }
+            do {
+                try sequencer.start()
+            } catch {
+                throw NSError(domain: "Starry", code: 13, userInfo: [
+                    NSLocalizedDescriptionKey: "sequencer.start failed: \(error)"
+                ])
+            }
             print("Starry: engine + sequencer started")
 
             self.engine = engine
             self.sequencer = sequencer
             isPlaying = true
 
-            // 7. Poll for sequence end and rewind to loop
             loopTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-                guard let self = self, let sequencer = self.sequencer else { return }
-                if !sequencer.isPlaying {
-                    sequencer.currentPositionInSeconds = 0
-                    try? sequencer.start()
+                guard let self = self, let s = self.sequencer else { return }
+                if !s.isPlaying {
+                    s.currentPositionInSeconds = 0
+                    try? s.start()
                 }
             }
         } catch {
