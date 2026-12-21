@@ -2,10 +2,14 @@
 set -euo pipefail
 
 APP="Starry.app"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/Resources"
 
-swiftc main.swift CartoonStar.swift MIDIASCIICompiler.swift -o "$APP/Contents/MacOS/Starry"
+swiftc main.swift CartoonStar.swift MIDIASCIICompiler.swift \
+    -o "$APP/Contents/MacOS/Starry"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -33,6 +37,13 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </dict>
 </plist>
 EOF
+
+# Ship the MIDI ASCII source next to the executable so Bundle.main can find it.
+if [[ ! -f "$SCRIPT_DIR/twinkle_twinkle_little_star.txt" ]]; then
+    echo "error: twinkle_twinkle_little_star.txt not found next to build.sh" >&2
+    exit 1
+fi
+cp "$SCRIPT_DIR/twinkle_twinkle_little_star.txt" "$APP/Contents/Resources/"
 
 # Ad-hoc signature so the bundle is valid when run locally
 codesign --force --sign - "$APP"

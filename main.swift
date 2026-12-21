@@ -1,4 +1,6 @@
 import SwiftUI
+import AVFoundation
+import Combine
 
 struct StarryApp: App {
     var body: some Scene {
@@ -7,6 +9,75 @@ struct StarryApp: App {
         }
     }
 }
+
+// MARK: - Music playback
+
+/// Loads `twinkle_twinkle_little_star.txt` from the app bundle, compiles it with
+/// `MIDIASCIICompiler`, and plays the resulting SMF via `AVMIDIPlayer`.
+final class StarMusicPlayer: ObservableObject {
+    private var player: AVMIDIPlayer?
+    /// Incremented on every start/stop. The completion handler captures the
+    /// value at the time play() was called and ignores itself if it no longer
+    /// matches — this prevents a restart after stop().
+    private var generation = 0
+
+    @Published private(set) var isPlaying = false
+    @Published private(set) var lastError: String?
+
+    func start() {
+        guard player == nil else { return }  // ignore double onAppear
+
+        do {
+            guard let url = Bundle.main.url(forResource: "twinkle_twinkle_little_star",
+                                            withExtension: "txt") else {
+                throw NSError(domain: "Starry", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "twinkle_twinkle_little_star.txt is missing from the app bundle"
+                ])
+            }
+
+            let text = try String(contentsOf: url, encoding: .utf8)
+            let smfData = try MIDIASCIICompiler.compile(text)
+
+            let p = try AVMIDIPlayer(data: smfData, soundBankURL: nil)
+            p.prepareToPlay()
+            self.player = p
+            isPlaying = true
+
+            generation += 1
+            playLooping(generation: generation)
+        } catch {
+            lastError = String(describing: error)
+            isPlaying = false
+            print("Starry: failed to start music: \(error)")
+        }
+    }
+
+    /// Plays the track; when it finishes, seeks back to 0 and plays again
+    /// until `stop()` is called.
+    private func playLooping(generation gen: Int) {
+        guard gen == generation, let p = player else { return }
+
+        p.currentPosition = 0
+        p.play { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, gen == self.generation, self.player != nil else { return }
+                self.playLooping(generation: gen)
+            }
+        }
+    }
+
+    func stop() {
+        // Bump generation *first* so the completion handler that `stop()` is
+        // about to trigger sees a mismatch and does not restart playback.
+        generation += 1
+        player?.stop()
+        player = nil
+        isPlaying = false
+    }
+}
+
+// MARK: - Stars
 
 // Each star's position is a fraction of the window (0...1), so the layout scales.
 struct StarSpec {
@@ -17,6 +88,8 @@ struct StarSpec {
 }
 
 struct ContentView: View {
+    @StateObject private var music = StarMusicPlayer()
+
     private let palette: [Color] = [
         Color(red: 1.00, green: 0.84, blue: 0.29), // gold
         Color(red: 1.00, green: 0.56, blue: 0.69), // pink
@@ -74,6 +147,8 @@ struct ContentView: View {
                 }
             }
         }
+        .onAppear { music.start() }
+        .onDisappear { music.stop() }
     }
 }
 
