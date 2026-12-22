@@ -852,11 +852,16 @@ final class Parser {
             advance()
             let nn = try expectNumber()
             try expectSymbol("/")
-            let dd = try expectNumber()
+            let denom = try expectNumber()
+            // SMF stores log2(denominator); round to nearest power of two.
+            let dd = Int(log2(Double(denom)).rounded())
+            guard (1 << dd) == denom else {
+                throw error("tact denominator must be a power of two, got \(denom)")
+            }
             let cc = try expectNumber()
             let bb = try expectNumber()
             return [.event(channel: nil, event: .meta(type: 0x58,
-                                                       data: [UInt8(nn & 0xFF), UInt8(dd & 0xFF),
+                                                       data: [UInt8(nn & 0xFF), UInt8(dd),
                                                               UInt8(cc & 0xFF), UInt8(bb & 0xFF)]))]
 
         case "tempo":

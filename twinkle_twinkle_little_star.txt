@@ -6,8 +6,7 @@ end mthd
 mtrk(1)
 trackname "Twinkle Twinkle Little Star"
 key "Cmaj"
-tact 4/2 24 8
-tempo 500000
+tact 4/4 24 8
 beats 120
 program GrandPno
 
