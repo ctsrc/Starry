@@ -1,6 +1,5 @@
 import SwiftUI
 import AVFoundation
-import AudioToolbox
 import Combine
 import AppKit
 
@@ -14,8 +13,15 @@ struct StarryApp: App {
 
 // MARK: - Music playback
 
-/// Loads `twinkle_twinkle_little_star.txt` from the app bundle, compiles it with
-/// `MIDIASCIICompiler`, and plays the resulting SMF via `AVMIDIPlayer`.
+/// Compiles the bundled `twinkle_twinkle_little_star.txt` into SMF with
+/// `MIDIASCIICompiler`, renders the SMF to a temporary WAV using
+/// AVAudioEngine in manual rendering mode, and plays the WAV with NSSound
+/// (looping).
+///
+/// Real-time playback through AVAudioEngine / AVAudioSequencer / MusicPlayer
+/// was tried first and failed on the development machine with OSStatus
+/// -10852 ("failed call=impl->Start") from the output unit's Start method.
+/// NSSound uses the AudioServices path, which works.
 final class StarMusicPlayer: ObservableObject {
     private var sound: NSSound?
     private var tempFiles: [URL] = []
@@ -23,14 +29,14 @@ final class StarMusicPlayer: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var lastError: String?
 
-    struct SMFNote {
+    private struct SMFNote {
         let tick: Int
         let note: UInt8
         let velocity: UInt8
         let isNoteOn: Bool
     }
 
-    struct SMFParsed {
+    private struct SMFParsed {
         let notes: [SMFNote]
         let division: Int
         let usPerQuarter: Int
@@ -89,7 +95,7 @@ final class StarMusicPlayer: ObservableObject {
             self.sound = sound
             let started = sound.play()
             isPlaying = started
-            print("Starry: NSSound.play() returned \(started), isPlaying=\(sound.isPlaying)")
+            print("Starry: NSSound.play() returned \(started)")
         } catch {
             lastError = String(describing: error)
             isPlaying = false
@@ -100,8 +106,6 @@ final class StarMusicPlayer: ObservableObject {
     private func renderOffline(smfURL: URL, outputURL: URL) throws {
         let smfData = try Data(contentsOf: smfURL)
         let parsed = try parseSMF(smfData)
-        print("Starry: parsed SMF: \(parsed.notes.count) note events, " +
-              "division=\(parsed.division), usPerQuarter=\(parsed.usPerQuarter)")
 
         guard !parsed.notes.isEmpty else {
             throw NSError(domain: "Starry", code: 102, userInfo: [
@@ -121,6 +125,9 @@ final class StarMusicPlayer: ObservableObject {
                 NSLocalizedDescriptionKey: "no soundbank found at expected paths"
             ])
         }
+        // gs_instruments.dls is a Roland GS DLS, where melodic instruments
+        // live at MSB=0 LSB=0. 0x79 is the GM2 melodic bank. Try GS first,
+        // fall back to GM2 in case a system ships a GM2-layout DLS.
         let banks: [(UInt8, UInt8, String)] = [
             (0, 0, "GS melodic (MSB=0)"),
             (0x79, 0, "GM2 melodic (MSB=0x79)"),
@@ -133,7 +140,6 @@ final class StarMusicPlayer: ObservableObject {
                                                     program: 0,
                                                     bankMSB: msb,
                                                     bankLSB: lsb)
-                print("Starry: loaded soundbank as \(label)")
                 loaded = true
                 break
             } catch {
@@ -147,22 +153,26 @@ final class StarMusicPlayer: ObservableObject {
             ])
         }
 
-        // Convert ticks -> frames. Uses the first tempo for the whole
-        // track (sufficient for Twinkle; see commit message).
-        let framesPerTick = format.sampleRate * (Double(parsed.usPerQuarter) / 1_000_000.0)
+        // Tick -> frame conversion. Uses the first tempo for the whole
+        // track; Twinkle has a single tempo at the top, so this is
+        // sufficient for the bundled file.
+        let framesPerTick = format.sampleRate
+            * (Double(parsed.usPerQuarter) / 1_000_000.0)
             / Double(parsed.division)
+
         struct ScheduledEvent {
             let frame: Int
             let note: UInt8
             let velocity: UInt8
-            let on: Bool
-            let order: Int
+            let isNoteOn: Bool
+            let order: Int  // original index; used for stable sort on ties
         }
+
         var events: [ScheduledEvent] = parsed.notes.enumerated().map { (i, n) in
             ScheduledEvent(frame: Int(Double(n.tick) * framesPerTick),
                            note: n.note,
                            velocity: n.velocity,
-                           on: n.isNoteOn,
+                           isNoteOn: n.isNoteOn,
                            order: i)
         }
         events.sort {
@@ -171,11 +181,12 @@ final class StarMusicPlayer: ObservableObject {
         }
 
         let lastFrame = events.map { $0.frame }.max() ?? 0
-        let totalFrames = lastFrame + Int(format.sampleRate) * 2
-        print("Starry: scheduled \(events.count) events, totalFrames=\(totalFrames) " +
-              "(\(Double(totalFrames) / format.sampleRate) s)")
+        let totalFrames = lastFrame + Int(format.sampleRate) * 2  // +2 s release tail
+        print(String(format: "Starry: scheduled %d events over %.1f s",
+                     events.count, Double(totalFrames) / format.sampleRate))
 
-        // Manual rendering: never touches AUHAL, never throws -10852.
+        // Manual rendering never touches AUHAL, so the -10852 from the
+        // output unit's Start cannot occur here.
         let maxFrames: AVAudioFrameCount = 4096
         try engine.enableManualRenderingMode(.offline, format: format,
                                              maximumFrameCount: maxFrames)
@@ -207,7 +218,7 @@ final class StarMusicPlayer: ObservableObject {
             // Emit every event whose time has arrived.
             while eventIdx < events.count && events[eventIdx].frame <= frameCursor {
                 let e = events[eventIdx]
-                if e.on {
+                if e.isNoteOn {
                     sampler.startNote(e.note, withVelocity: e.velocity, onChannel: 0)
                 } else {
                     sampler.stopNote(e.note, onChannel: 0)
@@ -216,8 +227,8 @@ final class StarMusicPlayer: ObservableObject {
             }
 
             // Render exactly up to the next event boundary so timing is
-            // sample-accurate (event fires on the first frame of the next
-            // renderOffline call).
+            // sample-accurate (the event fires on the first frame of the
+            // next renderOffline call).
             let nextEventFrame = eventIdx < events.count ? events[eventIdx].frame : totalFrames
             let remainingTotal = totalFrames - frameCursor
             let framesUntilNextEvent = nextEventFrame - frameCursor
@@ -252,7 +263,6 @@ final class StarMusicPlayer: ObservableObject {
         }
 
         engine.stop()
-        print("Starry: rendered \(frameCursor) / \(totalFrames) frames")
     }
 
     private func parseSMF(_ data: Data) throws -> SMFParsed {
