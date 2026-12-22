@@ -7,7 +7,8 @@ and plays "Twinkle Twinkle Little Star" on loop.
 
 The program compiles and runs on macOS Sonoma (14) and later,
 and does not require a full Xcode to be installed in order to build.
-Only the Xcode command line tools are needed in order to build.
+Only the [Xcode Command-Line Tools][xcode-command-line-tools]
+are needed in order to build.
 
 Each star has a dark outline, a colored body, and expressive eyes with irises,
 highlights, and blush. The eyes blink and glance sideways, and each star has
@@ -24,7 +25,7 @@ with `NSSound`.
 ## Requirements
 
 - A Mac running **macOS 14 (Sonoma) or later**
-- **Swift 5.9 or later**, available through Xcode or the Command Line Tools
+- **Swift 5.9 or later**, available through Xcode or the Command-Line Tools
 - A working audio output device
 
 The SwiftUI APIs and `Task.sleep(for:)` used here need macOS 14 or newer,
@@ -33,9 +34,9 @@ such as macOS 10.13 (High Sierra) without a port to AppKit or Core Animation.
 
 ## Building with build.sh
 
-### 1. Install the Command Line Tools
+### 1. Install the Command-Line Tools
 
-If you don't have the Xcode Command Line Tools installed,
+If you don't have the Xcode Command-Line Tools installed,
 open Terminal and run:
 
 ```zsh
@@ -127,3 +128,5 @@ Xcode can build the same app and provides its own `Info.plist` and entry point.
 CC0 1.0 Universal.
 
 <https://creativecommons.org/publicdomain/zero/1.0/>
+
+[xcode-command-line-tools]: https://developer.apple.com/documentation/xcode/command-line-tools "Command-line tools | Apple Developer Documentation"
