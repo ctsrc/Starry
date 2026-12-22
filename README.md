@@ -1,10 +1,8 @@
 # Starry
 
 Starry is a small graphical program for children written in Swift.
-
 Starry draws a row of animated cartoon stars on a night-sky gradient
 and plays "Twinkle Twinkle Little Star" on loop.
-
 The program compiles and runs on macOS Sonoma (14) and later,
 and does not require a full Xcode to be installed in order to build.
 Only the [Xcode Command-Line Tools][xcode-command-line-tools]
@@ -13,14 +11,14 @@ are needed in order to build.
 Each star has a dark outline, a colored body, and expressive eyes with irises,
 highlights, and blush. The eyes blink and glance sideways, and each star has
 an open, tongue-showing mouth that opens and closes.
-
 The stars float up and down, wobble, and pulse, and small white sparkles
 twinkle in the background.
 
 The song is written in the GNMIDI[^1] **MIDI ASCII Text** format[^2][^3]
-(a readable, text-based MIDI format) and compiled to Standard MIDI File bytes
-at runtime by `MIDIASCIICompiler.swift`. The compiled MIDI is rendered
-to a temporary WAV in offline mode and then played with `NSSound`.
+(a readable, text-based MIDI format). `build.sh` compiles it to a Standard
+MIDI File and ships the `.mid` in the app bundle; at launch, the app renders
+the MIDI offline to WAV data with the system DLS soundbank and loops it with
+`NSSound`.
 
 ## Requirements
 
@@ -44,7 +42,6 @@ xcode-select --install
 ```
 
 Follow the prompts to finish the installation.
-
 Then tell zsh to pick up newly installed commands:
 
 ```zsh
@@ -65,8 +62,20 @@ From the project folder, run:
 ./build.sh
 ```
 
-The script compiles the Swift source files, creates `Starry.app`
-and signs the bundle for local use.
+The script:
+
+1. Compiles `CompileSong.swift` together with `MIDIASCIICompiler.swift`
+   and runs it to turn `twinkle_twinkle_little_star.txt` into
+   `twinkle_twinkle_little_star.mid`, validating the result as it is written.
+2. Compiles `main.swift`, `CartoonStar.swift`, and `SongRenderer.swift` into
+   `Starry.app`.
+3. Renders `cartoon-star-icon.svg` to `AppIcon.icns` (using `rsvg-convert`
+   from librsvg when it is installed, otherwise QuickLook's `qlmanage`, which
+   ships with macOS).
+4. Writes `Info.plist` and ad-hoc signs the bundle for local use.
+
+Temporary files live in `.build/` and are removed when the script exits.
+The last line of a successful build is `==> Built .../Starry.app`.
 
 ### 3. Launch the app
 
@@ -75,42 +84,80 @@ open Starry.app
 ```
 
 You can also double-click `Starry.app` in Finder.
-
 To keep it handy, drag it into `/Applications` or onto the Dock.
-
 Press **Command-Q** to quit.
 
 ## How the music works
 
-When the view appears, `StarMusicPlayer.start()` does the following:
+### At build time
 
-1. **Load** `twinkle_twinkle_little_star.txt` from the app bundle.
-2. **Compile** it to Standard MIDI File bytes with
-   `MIDIASCIICompiler.compile(_:)`.
-3. **Parse** the SMF directly (note-on / note-off events and the first
-   tempo meta) — this avoids `AVAudioSequencer`, which on the
+`CompileSong` compiles `twinkle_twinkle_little_star.txt` into Standard MIDI
+File bytes, writes them to `twinkle_twinkle_little_star.mid`, and then parses
+them back with `SongRenderer.parseSMF` — the same reader the app uses. The
+build fails if the SMF does not parse, contains no notes, or has a lead-in
+before the first note.
+
+### At launch
+
+`StarMusicPlayer` renders the bundled `.mid` in the background while the
+window opens:
+
+1. **Load** `twinkle_twinkle_little_star.mid` from the app bundle.
+2. **Parse** the SMF (note-on / note-off events and the tempo map) with
+   `SongRenderer.parseSMF`. This avoids `AVAudioSequencer`, which on the
    development machine rejected the SMF with an empty track list.
-4. **Render** the parsed events to a temporary WAV by driving
+3. **Render** the notes to 16-bit stereo WAV data by driving
    `AVAudioUnitSampler` from an `AVAudioEngine` running in
-   **manual rendering mode**. Manual rendering does not touch AUHAL,
-   so it avoids the `OSStatus -10852` ("failed call=impl->Start") that
-   every real-time path (AVAudioEngine, AVAudioSequencer, and
-   AudioToolbox's MusicPlayer/DLSSynth) hit on this system.
-5. **Play** the WAV with `NSSound`, setting `loops = true`. NSSound
-   uses the AudioServices path, which is the same path that plays the
-   system alert sound and which is known to work.
+   **manual rendering mode**, with Grand Piano (program 0) loaded from the
+   system DLS soundbank. Manual rendering does not touch AUHAL, so it avoids
+   the `OSStatus -10852` ("failed call=impl->Start") that every real-time
+   path (AVAudioEngine, AVAudioSequencer, and AudioToolbox's
+   MusicPlayer/DLSSynth) hit on this system.
+4. **Play** the WAV data with `NSSound(data:)`, setting `loops = true`.
+   NSSound uses the AudioServices path, which is the same path that plays
+   the system alert sound and which is known to work.
 
-On stop, the WAV and the intermediate SMF temp file are deleted.
+Rendering runs off the main thread, so the window appears immediately;
+`start()` latches the play request until the render finishes. Nothing is
+written to disk at runtime. `stop()` stops playback but keeps the rendered
+sound, so the view can reappear without re-rendering.
+
+The song is 12 bars at 120 BPM, just over 24 seconds. The render ends with
+a 150 ms release tail and a 100 ms fade-out, so the loop point neither
+clicks nor pauses audibly.
+
+`StarMusicPlayer` and `SongRenderer` print a few progress and error lines
+(note count, scheduled event count, WAV size, `NSSound.play()` result) to
+the console.
 
 Known limitations of this pipeline for arbitrary MIDI ASCII files:
 
-- Mid-track tempo changes are not honored; the first tempo is used for
-  the whole track. Twinkle has a single tempo at the top, so this is
-  sufficient here.
-- Program changes, CCs, pitch bend and poly aftertouch are not applied
-  during the render; the sampler always uses program 0 (Acoustic
-  Grand Piano). Twinkle declares `program GrandPno` and uses no CCs,
-  so this is sufficient here.
+- Program changes, CCs, pitch bend and poly aftertouch are not applied during
+  the render; the sampler always plays program 0 (Acoustic Grand Piano).
+  Twinkle declares `program GrandPno` and uses no CCs, so this is sufficient
+  here.
+
+## Inspecting the compiled SMF
+
+`tools/dump_smf.py` prints every event in a Standard MIDI File — its delta
+time, tick, status, and bytes — which is handy when editing
+`twinkle_twinkle_little_star.txt`:
+
+```zsh
+python3 tools/dump_smf.py Starry.app/Contents/Resources/twinkle_twinkle_little_star.mid
+```
+
+## Repository layout
+
+- `main.swift` — app entry point, SwiftUI views, and `StarMusicPlayer`
+- `CartoonStar.swift` — the star shape, eyes, mouth, and animation
+- `SongRenderer.swift` — SMF parser, offline renderer, WAV encoder
+- `MIDIASCIICompiler.swift` — MIDI ASCII Text → Standard MIDI File compiler
+- `CompileSong.swift` — build-time tool that runs the compiler and validates the SMF
+- `twinkle_twinkle_little_star.txt` — the song, in MIDI ASCII Text
+- `cartoon-star-icon.svg` — app icon source; `build.sh` renders it to `.icns`
+- `build.sh` — builds `Starry.app`
+- `tools/dump_smf.py` — SMF event dumper
 
 ## Building in Xcode (Optional)
 
@@ -118,7 +165,7 @@ Xcode can build the same app and provides its own `Info.plist` and entry point.
 
 1. In Xcode, choose **File > New > Project**, select **macOS > App**, and choose **SwiftUI** for the interface and **Swift** for the language.
 2. Delete the default `ContentView.swift` and the generated app file.
-3. Drag `CartoonStar.swift`, `MIDIASCIICompiler.swift`, and `twinkle_twinkle_little_star.txt` into the project, and select **Copy items if needed**. Confirm the `.txt` file is included in **Copy Bundle Resources** for the app target (open the target, then **Build Phases > Copy Bundle Resources**).
+3. Run `./build.sh` once in Terminal so that `twinkle_twinkle_little_star.mid` exists (it lands in `Starry.app/Contents/Resources/`). Then drag `CartoonStar.swift`, `SongRenderer.swift`, and that `.mid` file into the project, selecting **Copy items if needed**. Confirm the `.mid` file is included in **Copy Bundle Resources** for the app target (open the target, then **Build Phases > Copy Bundle Resources**). `MIDIASCIICompiler.swift` and `CompileSong.swift` are only used by `build.sh` and do not need to be added.
 4. Create a new Swift file named `StarryApp.swift`, and paste in the contents of `main.swift`. Don't name the file `main.swift`, because Xcode treats that name as top-level code, which conflicts with `@main`.
 5. In `StarryApp.swift`, remove the `StarryApp.main()` call at the bottom of the file, and add `@main` above `struct StarryApp: App`.
 6. Press **Command-R** to build and run.
