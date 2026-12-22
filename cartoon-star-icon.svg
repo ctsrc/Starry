@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="70%">
+      <stop offset="0" stop-color="#2A2360"/>
+      <stop offset="1" stop-color="#0A0718"/>
+    </radialGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#FFD93B" flood-opacity="0.8"/>
+    </filter>
+    <clipPath id="leftEyeClip">
+      <ellipse cx="214.6" cy="247" rx="30.6" ry="35.2"/>
+    </clipPath>
+    <clipPath id="rightEyeClip">
+      <ellipse cx="297.4" cy="247" rx="30.6" ry="35.2"/>
+    </clipPath>
+    <clipPath id="mouthClip">
+      <path d="M220 293 L292 293 Q256 367.3 220 293 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Background -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <!-- Star with glow -->
+  <g filter="url(#glow)">
+    <!-- Dark outline -->
+    <path d="M256 76 L311 180 L427 200 L345 285 L362 402 L256 350 L150 402 L167 285 L85 200 L201 180 Z"
+          fill="none" stroke="#000000" stroke-width="25.2" stroke-linejoin="round"/>
+    <!-- Colored body -->
+    <path d="M256 76 L311 180 L427 200 L345 285 L362 402 L256 350 L150 402 L167 285 L85 200 L201 180 Z"
+          fill="#FFD93B"/>
+    <!-- Rounded inner edge -->
+    <path d="M256 76 L311 180 L427 200 L345 285 L362 402 L256 350 L150 402 L167 285 L85 200 L201 180 Z"
+          fill="none" stroke="#FFD93B" stroke-width="12.6" stroke-linejoin="round"/>
+
+    <!-- Blush -->
+    <ellipse cx="166" cy="295.6" rx="18" ry="9" fill="#FF2D55" opacity="0.6"/>
+    <ellipse cx="346" cy="295.6" rx="18" ry="9" fill="#FF2D55" opacity="0.6"/>
+
+    <!-- Left eye -->
+    <g>
+      <ellipse cx="214.6" cy="247" rx="30.6" ry="35.2" fill="#FFFFFF"/>
+      <g clip-path="url(#leftEyeClip)">
+        <circle cx="214.6" cy="251.9" r="24.5" fill="#4D2E8C"/>
+        <circle cx="214.6" cy="251.9" r="12.2" fill="#000000"/>
+        <circle cx="223.2" cy="243.3" r="7.3" fill="#FFFFFF"/>
+        <circle cx="206.0" cy="259.2" r="3.1" fill="#FFFFFF"/>
+      </g>
+      <ellipse cx="214.6" cy="247" rx="30.6" ry="35.2" fill="none" stroke="#000000" stroke-width="5.5"/>
+    </g>
+
+    <!-- Right eye -->
+    <g>
+      <ellipse cx="297.4" cy="247" rx="30.6" ry="35.2" fill="#FFFFFF"/>
+      <g clip-path="url(#rightEyeClip)">
+        <circle cx="297.4" cy="251.9" r="24.5" fill="#4D2E8C"/>
+        <circle cx="297.4" cy="251.9" r="12.2" fill="#000000"/>
+        <circle cx="306.0" cy="243.3" r="7.3" fill="#FFFFFF"/>
+        <circle cx="288.8" cy="259.2" r="3.1" fill="#FFFFFF"/>
+      </g>
+      <ellipse cx="297.4" cy="247" rx="30.6" ry="35.2" fill="none" stroke="#000000" stroke-width="5.5"/>
+    </g>
+
+    <!-- Mouth (openness 0.65) -->
+    <path d="M220 293 L292 293 Q256 367.3 220 293 Z" fill="#5C0F33"/>
+    <!-- Tongue, clipped to the mouth -->
+    <ellipse cx="256" cy="336.2" rx="21.6" ry="12.6" fill="#FF7399" clip-path="url(#mouthClip)"/>
+  </g>
+</svg>
