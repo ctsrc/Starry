@@ -1,66 +1,82 @@
 mthd
-version 1
-unit 192
+  version 1
+  unit 192
 end mthd
 
-mtrk(1)
-trackname "Twinkle Twinkle Little Star"
-key "Cmaj"
-tact 4/4 24 8
-beats 120
-program GrandPno
+mtrk  // track 1
+  /* U0 */  /* 0ms */
+  beats 120 /* 500000 microsec/beat */
+  trackname "Twinkle, Twinkle, Little Star"
+  text "*Twinkle, Twinkle, Little Star* is an English lullaby. The lyrics are from an early-19th-century English poem written by Jane Taylor, *The Star*."
+  text "It is now sung to the tune of the French melody *Ah! vous dirai-je, maman*, which was first published in 1761 and later arranged by several composers, including Mozart with Twelve Variations on *Ah vous dirai-je, Maman*."
+  text "The English lyrics have five stanzas, although only the first is widely known."
+  text "Learn more at <https://en.wikipedia.org/wiki/Twinkle,_Twinkle,_Little_Star>"
+  tact 4 / 4 24 8
+end mtrk
 
-// Phrase 1: "Twinkle, twinkle, little star" (bars 1-2)
-C4 192 100;
-C4 192 100;
-G4 192 100;
-G4 192 100;
-A4 192 100;
-A4 192 100;
-G4 384 100;
+mtrk(1)  // track 2
+  /* U0 */  /* 0ms */
+  trackname "Piano"
+  key "Cmaj"
+  program GrandPno
 
-// Phrase 2: "How I wonder what you are" (bars 3-4)
-F4 192 100;
-F4 192 100;
-E4 192 100;
-E4 192 100;
-D4 192 100;
-D4 192 100;
-C4 384 100;
+  // Phrase 1 (bars 1-2)
+  lyric "Twinkle, twinkle, little star"
+  C4 192 100;
+  C4 192 100;
+  G4 192 100;
+  G4 192 100;
+  A4 192 100;
+  A4 192 100;
+  G4 384 100;
 
-// Phrase 3: "Up above the world so high" (bars 5-6)
-G4 192 100;
-G4 192 100;
-F4 192 100;
-F4 192 100;
-E4 192 100;
-E4 192 100;
-D4 384 100;
+  // Phrase 2 (bars 3-4)
+  lyric "How I wonder what you are"
+  F4 192 100;
+  F4 192 100;
+  E4 192 100;
+  E4 192 100;
+  D4 192 100;
+  D4 192 100;
+  C4 384 100;
 
-// Phrase 4: "Like a diamond in the sky" (bars 7-8)
-G4 192 100;
-G4 192 100;
-F4 192 100;
-F4 192 100;
-E4 192 100;
-E4 192 100;
-D4 384 100;
+  // Phrase 3 (bars 5-6)
+  lyric "Up above the world so high"
+  G4 192 100;
+  G4 192 100;
+  F4 192 100;
+  F4 192 100;
+  E4 192 100;
+  E4 192 100;
+  D4 384 100;
 
-// Phrase 5: "Twinkle, twinkle, little star" (bars 9-10)
-C4 192 100;
-C4 192 100;
-G4 192 100;
-G4 192 100;
-A4 192 100;
-A4 192 100;
-G4 384 100;
+  // Phrase 4 (bars 7-8)
+  lyric "Like a diamond in the sky"
+  G4 192 100;
+  G4 192 100;
+  F4 192 100;
+  F4 192 100;
+  E4 192 100;
+  E4 192 100;
+  D4 384 100;
 
-// Phrase 6: "How I wonder what you are" (bars 11-12)
-F4 192 100;
-F4 192 100;
-E4 192 100;
-E4 192 100;
-D4 192 100;
-D4 192 100;
-C4 384 100;
+  // Phrase 5 (bars 9-10)
+  lyric "Twinkle, twinkle, little star"
+  C4 192 100;
+  C4 192 100;
+  G4 192 100;
+  G4 192 100;
+  A4 192 100;
+  A4 192 100;
+  G4 384 100;
+
+  // Phrase 6 (bars 11-12)
+  lyric "How I wonder what you are"
+  F4 192 100;
+  F4 192 100;
+  E4 192 100;
+  E4 192 100;
+  D4 192 100;
+  D4 192 100;
+  C4 384 100;
 end mtrk
