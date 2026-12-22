@@ -1216,7 +1216,7 @@ final class TrackWriter {
 
         case .channel(let type, let data):
             guard isActive(channel) else { return }
-            let status = type | UInt8((channel - 1) & 0x0F)
+            let status = (type << 4) | UInt8((channel - 1) & 0x0F)
             writeEvent([status] + data)
 
         case .noteOn(let note, let velocity, let useTranspose):
