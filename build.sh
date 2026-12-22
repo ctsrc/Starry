@@ -1,64 +1,82 @@
 #!/bin/bash
+# Builds Starry.app: compiles the MIDI source to .mid and builds the SwiftUI app.
 set -euo pipefail
 
-APP="Starry.app"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ICON_SVG="$SCRIPT_DIR/cartoon-star-icon.svg"
+cd "$(dirname "$0")"
 
-if [[ ! -f "$ICON_SVG" ]]; then
+ROOT="$PWD"
+BUILD="$ROOT/.build"
+APP="$ROOT/Starry.app"
+CONTENTS="$APP/Contents"
+MACOS="$CONTENTS/MacOS"
+RESOURCES="$CONTENTS/Resources"
+
+SONG="$ROOT/twinkle_twinkle_little_star.txt"
+SONG_MID="$RESOURCES/twinkle_twinkle_little_star.mid"
+
+rm -rf "$APP" "$BUILD"
+mkdir -p "$MACOS" "$RESOURCES" "$BUILD"
+trap 'rm -rf "$BUILD"' EXIT
+
+echo "==> Compiling MIDI compiler"
+swiftc -O -parse-as-library \
+    -o "$BUILD/CompileSong" \
+    "$ROOT/MIDIASCIICompiler.swift" \
+    "$ROOT/SongRenderer.swift" \
+    "$ROOT/CompileSong.swift"
+
+echo "==> Compiling song"
+"$BUILD/CompileSong" "$SONG" "$SONG_MID"
+
+echo "==> Compiling Starry"
+swiftc -O \
+    -o "$MACOS/Starry" \
+    "$ROOT/main.swift" \
+    "$ROOT/CartoonStar.swift" \
+    "$ROOT/SongRenderer.swift"
+
+echo "==> Rendering icon"
+ICON_SVG="$ROOT/cartoon-star-icon.svg"
+ICON_PNG="$BUILD/icon-1024.png"
+if [ ! -f "$ICON_SVG" ]; then
     echo "error: cartoon-star-icon.svg not found next to build.sh" >&2
     exit 1
 fi
-
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
-mkdir -p "$APP/Contents/Resources"
-
-swiftc main.swift CartoonStar.swift MIDIASCIICompiler.swift \
-    -o "$APP/Contents/MacOS/Starry"
-
-# Render an SVG to a square PNG. Uses rsvg-convert (brew install librsvg)
-# when available for the best quality, otherwise falls back to the
-# built-in QuickLook renderer, which ships with macOS.
-render_svg_to_png() {
-    local svg="$1" out="$2" size="$3"
-    if command -v rsvg-convert >/dev/null 2>&1; then
-        rsvg-convert -w "$size" -h "$size" "$svg" -o "$out"
-    else
-        mkdir -p "$WORK/ql"
-        qlmanage -t -s "$size" -o "$WORK/ql" "$svg" >/dev/null 2>&1
-        mv "$WORK/ql/$(basename "$svg").png" "$out"
+if command -v rsvg-convert >/dev/null 2>&1; then
+    rsvg-convert -w 1024 -h 1024 "$ICON_SVG" -o "$ICON_PNG"
+else
+    qlmanage -t -s 1024 -o "$BUILD" "$ICON_SVG" >/dev/null 2>&1 || true
+    if [ -f "$BUILD/cartoon-star-icon.svg.png" ]; then
+        mv "$BUILD/cartoon-star-icon.svg.png" "$ICON_PNG"
     fi
-}
+fi
+if [ ! -f "$ICON_PNG" ]; then
+    echo "error: failed to render $ICON_SVG to PNG" >&2
+    exit 1
+fi
 
-# Build the icon set. Each base size gets a 1x and a 2x image.
-MASTER="$WORK/icon_1024.png"
-render_svg_to_png "$ICON_SVG" "$MASTER" 1024
-
-ICONSET="$WORK/AppIcon.iconset"
+ICONSET="$BUILD/Starry.iconset"
 mkdir -p "$ICONSET"
-for base in 16 32 128 256 512; do
-    double=$((base * 2))
-    sips -z "$base" "$base" "$MASTER" --out "$ICONSET/icon_${base}x${base}.png" >/dev/null
-    sips -z "$double" "$double" "$MASTER" --out "$ICONSET/icon_${base}x${base}@2x.png" >/dev/null
+for size in 16 32 128 256 512; do
+    sips -z $size $size "$ICON_PNG" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) "$ICON_PNG" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
 done
+iconutil -c icns "$ICONSET" -o "$RESOURCES/AppIcon.icns"
 
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
-
-cat > "$APP/Contents/Info.plist" <<'EOF'
+echo "==> Writing Info.plist"
+cat > "$CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
     <key>CFBundleExecutable</key>
     <string>Starry</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.example.starry</string>
+    <string>local.starry</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
     <key>CFBundleName</key>
     <string>Starry</string>
     <key>CFBundlePackageType</key>
@@ -67,24 +85,19 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <string>1.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
-    <key>NSPrincipalClass</key>
-    <string>NSApplication</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
 </dict>
 </plist>
-EOF
+PLIST
 
-# Ship the MIDI ASCII source next to the executable so Bundle.main can find it.
-if [[ ! -f "$SCRIPT_DIR/twinkle_twinkle_little_star.txt" ]]; then
-    echo "error: twinkle_twinkle_little_star.txt not found next to build.sh" >&2
-    exit 1
-fi
-cp "$SCRIPT_DIR/twinkle_twinkle_little_star.txt" "$APP/Contents/Resources/"
-
-# Ad-hoc signature so the bundle is valid when run locally
+echo "==> Signing"
 codesign --force --sign - "$APP"
 
-echo "Built $APP"
+echo "==> Built $APP"
