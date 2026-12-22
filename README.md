@@ -17,10 +17,10 @@ an open, tongue-showing mouth that opens and closes.
 The stars float up and down, wobble, and pulse, and small white sparkles
 twinkle in the background.
 
-The song is written in **MIDI ASCII Text** (a readable, text-based MIDI format)
-and compiled to Standard MIDI File bytes at runtime by `MIDIASCIICompiler.swift`.
-The compiled MIDI is rendered to a temporary WAV in offline mode and then played
-with `NSSound`.
+The song is written in the GNMIDI[^1] **MIDI ASCII Text** format[^2][^3]
+(a readable, text-based MIDI format) and compiled to Standard MIDI File bytes
+at runtime by `MIDIASCIICompiler.swift`. The compiled MIDI is rendered
+to a temporary WAV in offline mode and then played with `NSSound`.
 
 ## Requirements
 
@@ -129,4 +129,10 @@ CC0 1.0 Universal.
 
 <https://creativecommons.org/publicdomain/zero/1.0/>
 
+## Footnotes
+
 [xcode-command-line-tools]: https://developer.apple.com/documentation/xcode/command-line-tools "Command-line tools | Apple Developer Documentation"
+
+[^1]: https://www.gnmidi.com/handbook/english/about_gnmidi.htm "About the GNMIDI project"
+[^2]: https://www.gnmidi.com/handbook/english/midi2txt.htm "MIDI to ASCII Text"
+[^3]: https://www.gnmidi.com/handbook/english/bnf.htm "ASCII Text syntax"
