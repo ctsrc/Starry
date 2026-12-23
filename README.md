@@ -4,6 +4,10 @@ Starry is a small graphical program for children written in Swift.
 Starry draws a row of animated cartoon stars on a night-sky gradient
 and plays "Twinkle Twinkle Little Star" on loop.
 
+Video demo:
+
+<https://github.com/user-attachments/assets/2bcab1f4-7067-4a25-8cb1-55b3f7fbe55a>
+
 The program compiles and runs on macOS Sonoma (14) and later,
 and does not require a full Xcode to be installed in order to build.
 Only the [Xcode Command-Line Tools][xcode-command-line-tools]
