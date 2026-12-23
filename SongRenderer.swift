@@ -18,7 +18,11 @@ struct ScheduledNote {
     let end: Double         // seconds
     let note: UInt8
     let velocity: UInt8
+    let channel: UInt8
 }
+
+private struct ScheduledMIDIMessage { let time: Double; let status: UInt8; let data1: UInt8; let data2: UInt8 }
+private struct ParsedSong { let notes: [ScheduledNote]; let messages: [ScheduledMIDIMessage] }
 
 struct SongRenderError: Error, CustomStringConvertible {
     let message: String
@@ -33,18 +37,19 @@ enum SongRenderer {
 
     /// Parse `midi` (SMF bytes) and render it offline to 16-bit stereo WAV data.
     static func wavData(fromMIDI midi: Data) throws -> Data {
-        let notes = try parseSMF(midi)
+        let song = try parseSong(midi)
+        let notes = song.notes
         print("Starry: parsed \(notes.count) notes from SMF")
         guard let songEnd = notes.map(\.end).max(), songEnd > 0 else {
             throw SongRenderError("SMF contains no notes")
         }
-        let pcm = try render(notes: notes, duration: songEnd + tailSeconds)
+        let pcm = try render(notes: notes, messages: song.messages, duration: songEnd + tailSeconds)
         return makeWAVData(pcm)
     }
 
     // MARK: - Offline render
 
-    private static func render(notes: [ScheduledNote], duration: Double) throws -> [Float] {
+    private static func render(notes: [ScheduledNote], messages: [ScheduledMIDIMessage], duration: Double) throws -> [Float] {
         let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
         let engine = AVAudioEngine()
         let sampler = AVAudioUnitSampler()
@@ -70,16 +75,19 @@ enum SongRenderer {
             let isOn: Bool
             let note: UInt8
             let velocity: UInt8
+            let channel: UInt8
+            let message: ScheduledMIDIMessage?
         }
 
         var events: [TimedEvent] = []
         events.reserveCapacity(notes.count * 2)
         for note in notes {
             events.append(TimedEvent(frame: Int((note.start * sampleRate).rounded()),
-                                     isOn: true, note: note.note, velocity: note.velocity))
+                                     isOn: true, note: note.note, velocity: note.velocity, channel: note.channel, message: nil))
             events.append(TimedEvent(frame: Int((note.end * sampleRate).rounded()),
-                                     isOn: false, note: note.note, velocity: 0))
+                                     isOn: false, note: note.note, velocity: 0, channel: note.channel, message: nil))
         }
+        for message in messages { events.append(TimedEvent(frame: Int((message.time * sampleRate).rounded()), isOn: false, note: 0, velocity: 0, channel: message.status & 0x0F, message: message)) }
         events.sort { a, b in
             if a.frame != b.frame { return a.frame < b.frame }
             if a.isOn != b.isOn { return !a.isOn }   // release before press
@@ -99,11 +107,9 @@ enum SongRenderer {
         while framePos < totalFrames {
             while eventIndex < events.count && events[eventIndex].frame <= framePos {
                 let event = events[eventIndex]
-                if event.isOn {
-                    sampler.startNote(event.note, withVelocity: event.velocity, onChannel: 0)
-                } else {
-                    sampler.stopNote(event.note, onChannel: 0)
-                }
+                if let m = event.message { sampler.sendMIDIEvent(m.status, data1: m.data1, data2: m.data2) }
+                else if event.isOn { sampler.startNote(event.note, withVelocity: event.velocity, onChannel: event.channel) }
+                else { sampler.stopNote(event.note, onChannel: event.channel) }
                 eventIndex += 1
             }
 
@@ -235,11 +241,14 @@ enum SongRenderer {
         let kind: Kind
         let note: UInt8
         let velocity: UInt8
+        let channel: UInt8
     }
 
     /// Parse a Standard MIDI File into scheduled notes (times in seconds).
     /// Also called at build time by `CompileSong` to validate compiler output.
-    static func parseSMF(_ data: Data) throws -> [ScheduledNote] {
+    static func parseSMF(_ data: Data) throws -> [ScheduledNote] { try parseSong(data).notes }
+
+    private static func parseSong(_ data: Data) throws -> ParsedSong {
         let bytes = [UInt8](data)
         var pos = 0
 
@@ -301,6 +310,7 @@ enum SongRenderer {
         pos += headerLength - 6             // skip anything after the standard 6 bytes
 
         var rawEvents: [RawEvent] = []
+        var rawMessages: [(tick: Int, status: UInt8, d1: UInt8, d2: UInt8)] = []
         var tempos: [(tick: Int, mpq: Int)] = []
 
         for track in 0..<trackCount {
@@ -346,7 +356,7 @@ enum SongRenderer {
                     let note = try dataByte()
                     _ = try dataByte()
                     rawEvents.append(RawEvent(tick: tick, track: track, order: order,
-                                              kind: .off, note: note, velocity: 0))
+                                              kind: .off, note: note, velocity: 0, channel: status & 0x0F))
                     order += 1
 
                 case 0x90...0x9F:                       // note on (velocity 0 == off)
@@ -354,18 +364,20 @@ enum SongRenderer {
                     let velocity = try dataByte()
                     rawEvents.append(RawEvent(tick: tick, track: track, order: order,
                                               kind: velocity == 0 ? .off : .on,
-                                              note: note, velocity: velocity))
+                                              note: note, velocity: velocity, channel: status & 0x0F))
                     order += 1
 
-                case 0xA0...0xAF,                       // polyphonic aftertouch
-                     0xB0...0xBF,                       // control change
-                     0xE0...0xEF:                       // pitch bend
-                    _ = try dataByte()
-                    _ = try dataByte()
+                case 0xA0...0xAF, 0xB0...0xBF, 0xE0...0xEF:
+                    let d1 = try dataByte(), d2 = try dataByte()
+                    rawMessages.append((tick, status, d1, d2))
 
-                case 0xC0...0xCF,                       // program change
-                     0xD0...0xDF:                       // channel pressure
-                    _ = try dataByte()
+                case 0xC0...0xCF:
+                    let d1 = try dataByte()
+                    rawMessages.append((tick, status, d1, 0))
+
+                case 0xD0...0xDF:
+                    let d1 = try dataByte()
+                    rawMessages.append((tick, status, d1, 0))
 
                 case 0xFF:                              // meta
                     running = 0                         // meta cancels running status
@@ -428,22 +440,24 @@ enum SongRenderer {
             return elapsed
         }
 
-        var openNotes: [UInt8: [(tick: Int, velocity: UInt8)]] = [:]
+        var openNotes: [Int: [(tick: Int, velocity: UInt8, channel: UInt8)]] = [:]
         var notes: [ScheduledNote] = []
 
         for event in rawEvents {
             switch event.kind {
             case .on:
-                openNotes[event.note, default: []].append((tick: event.tick,
-                                                           velocity: event.velocity))
+                let key = Int(event.channel) * 128 + Int(event.note)
+                openNotes[key, default: []].append((tick: event.tick, velocity: event.velocity, channel: event.channel))
             case .off:
-                guard var queue = openNotes[event.note], !queue.isEmpty else { continue }
+                let key = Int(event.channel) * 128 + Int(event.note)
+                guard var queue = openNotes[key], !queue.isEmpty else { continue }
                 let start = queue.removeFirst()
-                openNotes[event.note] = queue
+                openNotes[key] = queue
                 notes.append(ScheduledNote(start: seconds(at: start.tick),
                                            end: seconds(at: event.tick),
                                            note: event.note,
-                                           velocity: start.velocity))
+                                           velocity: start.velocity,
+                                           channel: start.channel))
             }
         }
 
@@ -451,6 +465,7 @@ enum SongRenderer {
             if a.start != b.start { return a.start < b.start }
             return a.note < b.note
         }
-        return notes
+        let messages = rawMessages.map { ScheduledMIDIMessage(time: seconds(at: $0.tick), status: $0.status, data1: $0.d1, data2: $0.d2) }
+        return ParsedSong(notes: notes, messages: messages)
     }
 }

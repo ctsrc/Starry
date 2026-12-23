@@ -131,12 +131,10 @@ clicks nor pauses audibly.
 (note count, scheduled event count, WAV size, `NSSound.play()` result) to
 the console.
 
-Known limitations of this pipeline for arbitrary MIDI ASCII files:
-
-- Program changes, CCs, pitch bend and poly aftertouch are not applied during
-  the render; the sampler always plays program 0 (Acoustic Grand Piano).
-  Twinkle declares `program GrandPno` and uses no CCs, so this is sufficient
-  here.
+Channel program changes, control changes, pitch bend, channel pressure, and
+polyphonic aftertouch are forwarded to the sampler at their scheduled times.
+The sampler begins with the system Grand Piano preset (program 0); a program
+change in the MIDI stream replaces it for that channel.
 
 ## Inspecting the compiled SMF
 
